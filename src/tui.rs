@@ -18,6 +18,7 @@ use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, BorderType, Borders, Cell, Paragraph, Row, Table, TableState, Wrap};
 use ratatui::{Frame, Terminal};
 use std::io::Stdout;
+use std::net::SocketAddr;
 use std::time::Duration;
 
 const BG: Color = Color::Rgb(10, 12, 17);
@@ -204,7 +205,12 @@ impl App {
 }
 
 /// Run the interactive session picker.
-pub fn run(port: u16, open: bool) -> Result<()> {
+pub fn run(addr: SocketAddr, open: bool) -> Result<()> {
+    if !addr.ip().is_loopback() {
+        eprintln!(
+            "warning: listening on {addr} exposes this session to other machines on your network (no authentication)"
+        );
+    }
     let sessions = sessions::list()?;
 
     let mut term = Term::new()?;
@@ -227,7 +233,7 @@ pub fn run(port: u16, open: bool) -> Result<()> {
 
         match event::read()? {
             Event::Key(key) if key.kind == KeyEventKind::Press => {
-                handle_key(&mut app, key.code, key.modifiers, port, open, &mut term)?;
+                handle_key(&mut app, key.code, key.modifiers, addr, open, &mut term)?;
             }
             Event::Resize(_, _) => {}
             _ => {}
@@ -241,7 +247,7 @@ fn handle_key(
     app: &mut App,
     code: KeyCode,
     modifiers: KeyModifiers,
-    port: u16,
+    addr: SocketAddr,
     open: bool,
     term: &mut Term,
 ) -> Result<()> {
@@ -303,7 +309,7 @@ fn handle_key(
             }
             KeyCode::Char('a') => app.toggle_scope(),
             KeyCode::Char('s') => app.screen = Screen::Stats(StatsState::new()),
-            KeyCode::Enter => start_selected(app, port, open, term)?,
+            KeyCode::Enter => start_selected(app, addr, open, term)?,
             KeyCode::Esc | KeyCode::Char('q') => app.running = false,
             _ => {}
         },
@@ -331,7 +337,7 @@ fn handle_key(
     Ok(())
 }
 
-fn start_selected(app: &mut App, port: u16, open: bool, term: &mut Term) -> Result<()> {
+fn start_selected(app: &mut App, addr: SocketAddr, open: bool, term: &mut Term) -> Result<()> {
     let Some(session) = app.sessions().get(app.selected).cloned() else {
         return Ok(());
     };
@@ -345,7 +351,7 @@ fn start_selected(app: &mut App, port: u16, open: bool, term: &mut Term) -> Resu
     let started = (|| -> Result<Server> {
         let export = load_export(&session.id)?;
         let html = render::render(&export);
-        let server = Server::start(html, port)?;
+        let server = Server::start(html, addr)?;
 
         if open {
             server.wait_ready()?;
