@@ -1,5 +1,5 @@
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -16,11 +16,11 @@ pub struct Server {
 }
 
 impl Server {
-    /// Start serving `html` on 127.0.0.1. Port 0 picks a free port.
-    pub fn start(html: String, port: u16) -> std::io::Result<Self> {
-        let listener = TcpListener::bind(("127.0.0.1", port))?;
+    /// Start serving `html` on `addr`. Port 0 picks a free port.
+    pub fn start(html: String, addr: SocketAddr) -> std::io::Result<Self> {
+        let listener = TcpListener::bind(addr)?;
         listener.set_nonblocking(true)?;
-        let addr = listener.local_addr()?;
+        let addr = reachable(listener.local_addr()?);
         let html = Arc::new(html);
         let stop = Arc::new(AtomicBool::new(false));
         let stop_flag = Arc::clone(&stop);
@@ -61,8 +61,11 @@ impl Server {
             match TcpStream::connect_timeout(&self.addr, Duration::from_millis(200)) {
                 Ok(mut stream) => {
                     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-                    let request = b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
-                    if stream.write_all(request).is_ok() {
+                    let request = format!(
+                        "GET / HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
+                        self.addr
+                    );
+                    if stream.write_all(request.as_bytes()).is_ok() {
                         let mut status = [0_u8; 12];
                         if stream.read_exact(&mut status).is_ok()
                             && &status[..9] == b"HTTP/1.1 "
@@ -93,6 +96,21 @@ impl Drop for Server {
             let _ = handle.join();
         }
     }
+}
+
+/// Address a local client can use to reach the server. A wildcard bind
+/// (`0.0.0.0` / `::`) is reached through loopback; any other address is used
+/// as-is.
+fn reachable(addr: SocketAddr) -> SocketAddr {
+    if !addr.ip().is_unspecified() {
+        return addr;
+    }
+    let ip = if addr.is_ipv4() {
+        IpAddr::V4(Ipv4Addr::LOCALHOST)
+    } else {
+        IpAddr::V6(Ipv6Addr::LOCALHOST)
+    };
+    SocketAddr::new(ip, addr.port())
 }
 
 fn respond(mut stream: TcpStream, html: &str) {

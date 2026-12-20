@@ -11,6 +11,7 @@ use anyhow::{bail, Context, Result};
 use clap::Parser;
 use std::fs;
 use std::io::{IsTerminal, Read, Write};
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -39,10 +40,15 @@ struct Cli {
     /// Port for the local server (0 = random free port)
     #[arg(long, default_value_t = 0, value_name = "PORT")]
     port: u16,
+
+    /// Address to bind the local server to (0.0.0.0 accepts connections from other interfaces)
+    #[arg(long, default_value = "127.0.0.1", value_name = "ADDR")]
+    host: IpAddr,
 }
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    let addr = SocketAddr::new(cli.host, cli.port);
 
     if let Some(path) = &cli.output {
         let Some(source) = &cli.session else {
@@ -64,7 +70,7 @@ fn main() -> Result<()> {
             return Ok(());
         }
 
-        return serve(html, cli.port, !cli.no_open);
+        return serve(html, addr, !cli.no_open);
     }
 
     if cli.stdout {
@@ -74,7 +80,7 @@ fn main() -> Result<()> {
         bail!("the interactive picker needs a terminal; pass a session id instead");
     }
 
-    tui::run(cli.port, !cli.no_open)
+    tui::run(addr, !cli.no_open)
 }
 
 pub(crate) fn load_export(arg: &str) -> Result<Export> {
@@ -129,8 +135,13 @@ fn write_page(html: &str, path: &Path) -> Result<()> {
     fs::write(path, html).with_context(|| format!("failed to write {}", path.display()))
 }
 
-fn serve(html: String, port: u16, open: bool) -> Result<()> {
-    let server = server::Server::start(html, port).context("failed to start local server")?;
+fn serve(html: String, addr: SocketAddr, open: bool) -> Result<()> {
+    if !addr.ip().is_loopback() {
+        eprintln!(
+            "warning: listening on {addr} exposes this session to other machines on your network (no authentication)"
+        );
+    }
+    let server = server::Server::start(html, addr).context("failed to start local server")?;
 
     println!("Serving session at {}", server.url());
     println!("Press Ctrl+C to stop.");
