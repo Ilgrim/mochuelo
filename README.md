@@ -58,6 +58,8 @@ period is marked with yellow brackets. Global has no activity grid.
 ```
 -o, --output <FILE>  Write a standalone HTML file instead of starting the server
     --no-open        Don't open the page in the default browser
+    --host <ADDR>    Address to bind the local server (default 127.0.0.1;
+                     0.0.0.0 accepts connections from other interfaces)
     --port <PORT>    Port for the local server (0 = random free port)
     --stdout         Print the HTML to stdout instead of serving or writing it
     --version        Show version
@@ -80,7 +82,9 @@ Ctrl+C stops the server.
 - Cost breakdown reads the cached models.dev catalog from the same database. If pricing is missing for a model, the card shows the total without the split.
 - Global statistics include all non-archived sessions. A session with zero recorded cost is estimated from its tokens and the cached pricing catalog.
 - Only data present in the export is shown; tool outputs are truncated at 120k characters per block to keep pages reasonable.
-- The server binds to `127.0.0.1` only.
+- The server binds to `127.0.0.1` by default. Use `--host 0.0.0.0` (or another
+  address) to accept connections from other interfaces. The page has no
+  authentication, so only expose it on a trusted network.
 
 ## License
 
